@@ -1,5 +1,6 @@
 #include "device.h"
 
+#include "romLoader.h"
 #include "rom/romBundle.h"
 
 #include <algorithm>
@@ -18,10 +19,9 @@ namespace h3Lib
 	Device::Device(const synthLib::DeviceCreateParams& _params)
 		: synthLib::Device(_params)
 	{
-		// Optional: treat romData as five concatenated Upgrade ROM images is out
-		// of scope; callers should use loadUpgradeRomSet/Bundle.
-		if (!_params.romData.empty())
-			m_valid = true;
+		// Plugin path boots from RomLoader search paths. Console / tests may call
+		// loadUpgradeRomSet + loadAlgorithm explicitly instead.
+		(void)_params;
 	}
 
 	uint16_t Device::floatToRaw(const float _sample)
@@ -77,7 +77,19 @@ namespace h3Lib
 			return false;
 
 		const auto status = m_runtime->select_algorithm_default(_algorithmId);
-		return status == h3000::universal::RuntimeStatus::ok && m_runtime->ready();
+		const bool ok = status == h3000::universal::RuntimeStatus::ok && m_runtime->ready();
+		m_valid = ok;
+		return ok;
+	}
+
+	bool Device::bootFromSearchPath(const uint32_t _algorithmId)
+	{
+		const auto roms = RomLoader::findUpgradeRomSet();
+		if (!roms.valid)
+			return false;
+		if (!loadUpgradeRomSet(roms.roms))
+			return false;
+		return loadAlgorithm(_algorithmId);
 	}
 
 	float Device::getSamplerate() const

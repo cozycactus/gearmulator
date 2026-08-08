@@ -43,6 +43,9 @@ namespace h3Lib
 		// Activate an algorithm default (host + transport + ULTRA-TAP handoff).
 		bool loadAlgorithm(uint32_t _algorithmId);
 
+		// Find Upgrade ROM1-5 on disk and activate the default algorithm (108).
+		bool bootFromSearchPath(uint32_t _algorithmId = 108);
+
 		bool isRuntimeReady() const { return m_runtime && m_runtime->ready(); }
 		const h3000::runtime_rom::Image* getRomImage() const { return m_image.get(); }
 		h3000::universal::ProgramRuntime* getRuntime() { return m_runtime.get(); }

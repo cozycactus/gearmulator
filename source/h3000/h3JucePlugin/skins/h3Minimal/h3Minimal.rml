@@ -1,0 +1,23 @@
+<rml>
+	<head>
+		<link type="text/template" href="tus_colorpicker.rml"/>
+		<link type="text/rcss" href="tus_default.rcss"/>
+		<link type="text/rcss" href="tus_juceskin.rcss"/>
+		<link type="text/rcss" href="h3Minimal.rcss"/>
+	</head>
+	<body id="Root" rootScale="1.000000" style="left: 0dp; top: 0dp; width: 720dp; height: 420dp; background-color: #14120f;">
+		<div class="jucePos title" style="left: 40dp; top: 40dp; width: 640dp; height: 60dp; line-height: 60dp;">H3000</div>
+		<div class="jucePos subtitle" style="left: 40dp; top: 110dp; width: 640dp; height: 40dp; line-height: 40dp;">ULTRA-TAP (algorithm 108)</div>
+		<div class="jucePos hint" style="left: 40dp; top: 180dp; width: 640dp; height: 180dp;">
+Place Upgrade ROM1-ROM5 here:
+
+~/Library/Application Support/GearmulatorH3000/roms/
+
+H3000-Upgrade_ROM1.BIN
+H3000-Upgrade_ROM2.BIN
+H3000-Upgrade_ROM3.BIN
+H3000-Upgrade_ROM4.BIN
+H3000-Upgrade_ROM5.BIN
+		</div>
+	</body>
+</rml>

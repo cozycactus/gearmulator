@@ -5,6 +5,8 @@ project(h3Lib)
 add_library(h3Lib STATIC
 	device.cpp
 	device.h
+	romLoader.cpp
+	romLoader.h
 )
 
 target_link_libraries(h3Lib PUBLIC
@@ -19,5 +21,9 @@ target_link_libraries(h3Lib PUBLIC
 	h3000_realtime
 	h3000_universal
 )
-target_include_directories(h3Lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+# Expose both h3000/ (for "device.h", "rom/...") and source/ (for "h3Lib/device.h").
+target_include_directories(h3Lib PUBLIC
+	${CMAKE_CURRENT_SOURCE_DIR}/..
+	${CMAKE_CURRENT_SOURCE_DIR}/../..
+)
 set_property(TARGET h3Lib PROPERTY FOLDER "H3000")
