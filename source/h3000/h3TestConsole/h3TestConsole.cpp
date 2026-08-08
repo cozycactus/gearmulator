@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <iostream>
@@ -17,6 +18,58 @@ namespace
 		if (!in)
 			return {};
 		return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+	}
+
+	bool readWavStereo16(const std::string& _path, std::vector<std::pair<int16_t, int16_t>>& _frames, uint32_t& _rate)
+	{
+		std::ifstream in(_path, std::ios::binary);
+		if (!in)
+			return false;
+
+		char riff[12];
+		in.read(riff, 12);
+		while (in)
+		{
+			char id[4];
+			uint32_t size = 0;
+			in.read(id, 4);
+			in.read(reinterpret_cast<char*>(&size), 4);
+			if (!in)
+				break;
+
+			if (std::string(id, 4) == "fmt ")
+			{
+				uint16_t format = 0;
+				uint16_t channels = 0;
+				uint16_t bits = 0;
+				uint32_t rate = 0;
+				in.read(reinterpret_cast<char*>(&format), 2);
+				in.read(reinterpret_cast<char*>(&channels), 2);
+				in.read(reinterpret_cast<char*>(&rate), 4);
+				in.ignore(6);
+				in.read(reinterpret_cast<char*>(&bits), 2);
+				if (size > 16)
+					in.ignore(static_cast<std::streamsize>(size - 16));
+				_rate = rate;
+				if (format != 1 || channels != 2 || bits != 16)
+					return false;
+			}
+			else if (std::string(id, 4) == "data")
+			{
+				_frames.resize(size / 4);
+				for (auto& frame : _frames)
+				{
+					in.read(reinterpret_cast<char*>(&frame.first), 2);
+					in.read(reinterpret_cast<char*>(&frame.second), 2);
+				}
+				return true;
+			}
+			else
+			{
+				in.ignore(static_cast<std::streamsize>(size));
+			}
+		}
+		return false;
 	}
 
 	bool writeWavStereo16(const std::string& _path, const std::vector<std::pair<int16_t, int16_t>>& _frames, uint32_t _rate)
@@ -56,12 +109,17 @@ namespace
 		return static_cast<bool>(out);
 	}
 
-	int16_t codeToPcm(uint16_t _code)
+	void makeSineInput(std::vector<std::pair<int16_t, int16_t>>& _frames, size_t _count, uint32_t _rate)
 	{
-		// H3000 DAC codes are offset-binary around 0x8000 in some paths, but the
-		// recovered renderer publishes raw latch words that the C API treats as
-		// unsigned-to-signed cast for preview WAVs.
-		return static_cast<int16_t>(_code);
+		_frames.resize(_count);
+		constexpr double freq = 440.0;
+		constexpr double amp = 0.25;
+		for (size_t i = 0; i < _count; ++i)
+		{
+			const double t = static_cast<double>(i) / static_cast<double>(_rate);
+			const auto s = static_cast<int16_t>(std::lround(std::sin(2.0 * 3.14159265358979323846 * freq * t) * amp * 32767.0));
+			_frames[i] = {s, s};
+		}
 	}
 }
 
@@ -70,7 +128,8 @@ int main(int _argc, char** _argv)
 	const std::string romDir = _argc > 1 ? _argv[1] : "/Users/ruslanmigirov/Downloads/Eventide_H3000";
 	const std::string outWav = _argc > 2 ? _argv[2] : "h3000_first_sound.wav";
 	const uint32_t algorithmId = _argc > 3 ? static_cast<uint32_t>(std::stoul(_argv[3])) : 108u;
-	const size_t frameCount = _argc > 4 ? static_cast<size_t>(std::stoul(_argv[4])) : 44100u;
+	const std::string inputWav = _argc > 4 ? _argv[4] : "";
+	const size_t defaultFrames = 44100u;
 
 	std::array<std::vector<uint8_t>, 5> storage{};
 	std::array<h3000::runtime_rom::Bytes, 5> bytes{};
@@ -107,22 +166,35 @@ int main(int _argc, char** _argv)
 		return 3;
 	}
 
+	std::vector<std::pair<int16_t, int16_t>> inputFrames;
+	uint32_t rate = 44100u;
+	if (!inputWav.empty())
+	{
+		if (!readWavStereo16(inputWav, inputFrames, rate))
+		{
+			std::cerr << "failed to read input wav " << inputWav << "\n";
+			return 4;
+		}
+	}
+	else
+	{
+		const auto preview = romDir + "/output/audio/ultratap_preview_input.wav";
+		if (!readWavStereo16(preview, inputFrames, rate))
+			makeSineInput(inputFrames, defaultFrames, rate);
+	}
+
 	std::vector<std::pair<int16_t, int16_t>> frames;
-	frames.reserve(frameCount);
+	frames.reserve(inputFrames.size());
 
 	int32_t peak = 0;
-	size_t firstNonZero = frameCount;
+	size_t firstNonZero = inputFrames.size();
 
-	for (size_t i = 0; i < frameCount; ++i)
+	for (size_t i = 0; i < inputFrames.size(); ++i)
 	{
-		// Continuous mid-level input so delay/tap programs have energy to process.
-		h3000::realtime::RawStereoFrame input{0x2800, 0x2800};
-		if (i == 100u)
-		{
-			input.left = 0x7000;
-			input.right = 0x7000;
-		}
-
+		h3000::realtime::RawStereoFrame input{
+			static_cast<uint16_t>(inputFrames[i].first),
+			static_cast<uint16_t>(inputFrames[i].second)
+		};
 		h3000::realtime::RawStereoFrame output{};
 		const auto st = runtime.process_sample_period(input, output);
 		if (st != h3000::realtime::MachineStatus::ok)
@@ -132,24 +204,24 @@ int main(int _argc, char** _argv)
 			return 6;
 		}
 
-		const auto l = codeToPcm(output.left);
-		const auto r = codeToPcm(output.right);
+		const auto l = static_cast<int16_t>(output.left);
+		const auto r = static_cast<int16_t>(output.right);
 		frames.emplace_back(l, r);
 		peak = std::max(peak, std::max(std::abs(static_cast<int>(l)), std::abs(static_cast<int>(r))));
-		if ((l != 0 || r != 0) && firstNonZero == frameCount)
+		if ((l != 0 || r != 0) && firstNonZero == inputFrames.size())
 			firstNonZero = i;
 	}
 
-	if (!writeWavStereo16(outWav, frames, 44100u))
+	if (!writeWavStereo16(outWav, frames, rate))
 	{
 		std::cerr << "failed to write " << outWav << "\n";
 		return 7;
 	}
 
 	std::cout << "algorithm=" << algorithmId
-		<< " frames=" << frameCount
+		<< " frames=" << frames.size()
 		<< " peak=" << peak
-		<< " first_nonzero=" << (firstNonZero == frameCount ? -1 : static_cast<long>(firstNonZero))
+		<< " first_nonzero=" << (firstNonZero == frames.size() ? -1 : static_cast<long>(firstNonZero))
 		<< " out=" << outWav << "\n";
 
 	return peak > 0 ? 0 : 8;

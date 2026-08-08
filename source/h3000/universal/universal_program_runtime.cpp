@@ -64,41 +64,13 @@ bool write_data_span(
     return true;
 }
 
-bool pel2_output_path_is_cold_mute(
-    const realtime::ROMRealtimeMachine &machine) noexcept {
-    const auto &data = machine.cores()[2].data();
-    if (data[0x40] != 0U) {
-        return false;
-    }
-    for (std::uint16_t address = 0x1EU; address <= 0x29U; ++address) {
-        if (data[address] != 0U) {
-            return false;
-        }
-    }
-    return true;
-}
-
 bool handoff_ultratap_recurrent_pcs(
     realtime::ROMRealtimeMachine &machine) noexcept {
     auto &cores = machine.cores();
-    const bool need_recurrent_handoff =
-        cores[0].state().pc != kUltraTapRecurrentPC[0] ||
-        cores[1].state().pc != kUltraTapRecurrentPC[1] ||
-        cores[2].state().pc != kUltraTapRecurrentPC[2];
-    if (!need_recurrent_handoff) {
-        return true;
-    }
-
-    // Advance every PEL to one common future sample boundary so the scheduler
-    // timeline never regresses after host transport.
-    std::uint64_t sync_cycle = 0U;
-    for (const auto &core : cores) {
-        sync_cycle = std::max(sync_cycle, core.cycles());
-    }
-    sync_cycle =
-        ((sync_cycle + signals::kPelCyclesPerSample - 1U) /
-         signals::kPelCyclesPerSample) *
-        signals::kPelCyclesPerSample;
+    // Stage AO / Python UltraTapPreviewRenderer contract: recurrent entry at
+    // cycle 0 with a clean 104-slot frame grid. Keeping the post-transport
+    // cycle count left PELs outside the locked recurrent loop and produced
+    // non-musical output (DC/screech) even when Data RAM looked correct.
     for (std::size_t pel = 0; pel < cores.size(); ++pel) {
         auto &state = cores[pel].state();
         state.pc = kUltraTapRecurrentPC[pel];
@@ -106,7 +78,7 @@ bool handoff_ultratap_recurrent_pcs(
         state.arp = 0U;
         state.ovm = 1U;
         state.intm = 1U;
-        cores[pel].set_cycles(sync_cycle);
+        cores[pel].set_cycles(0U);
     }
     cores[0].state().t = 0U;
     cores[1].state().t = cores[1].data()[0x40];
@@ -123,12 +95,11 @@ bool apply_ultratap_post_ramp_preview(
         return true;
     }
 
-    // Prefer the live `$6011` envelope. Only rebuild the recovered Stage AO
-    // Data/delay fixture when PEL2 is still cold-muted after that pump.
-    if (!pel2_output_path_is_cold_mute(machine)) {
-        return handoff_ultratap_recurrent_pcs(machine);
-    }
-
+    // Always install the recovered Stage AO post-ramp Data/delay fixture for
+    // algorithm 108. The live `$6011` pump reaches a completed D40 gain, but
+    // leaves delay history / coefficient state that does not match the
+    // evidence-bounded UltraTap preview (and sounds wrong). Stage AO is the
+    // known-good musical boundary until the live envelope path is audited.
     auto &cores = machine.cores();
     std::span<const std::uint16_t> bias = kUltraTapUpgradeBias;
     std::span<const std::uint16_t> taps = kUltraTapUpgradeFactoryTaps;
@@ -830,16 +801,48 @@ RuntimeStatus ProgramRuntime::select_impl(
         // Snapshot construction remains a structural/final-state validator.
         // It is deliberately not applied to the live machine: all FD2E and
         // fixed-port effects above already occurred in global host order.
-        // ULTRA-TAP prefers the live `$6011` envelope; Stage AO remains only
-        // as a cold-mute fallback when that pump leaves PEL2 silent.
-        if (!apply_ultratap_post_ramp_preview(
-                *building, *image_, target.kind, catalog_index)) {
-            return fail(RuntimeStatus::machine_failed);
-        }
-        machine_status_ = building->start_realtime();
-        capture_machine_diagnostics(*building);
-        if (machine_status_ != realtime::MachineStatus::ok) {
-            return fail(RuntimeStatus::machine_failed);
+        if (algorithm_id == 108U) {
+            // Host activation / transport above proves the ROM path. Audio for
+            // ULTRA-TAP uses a fresh Stage AO recurrent machine (cycle-0 frame
+            // grid + recovered post-ramp Data RAM). Reusing the post-transport
+            // PEL timeline leaves the cores outside the locked 104-cycle loop
+            // and yields non-musical output.
+            auto audio = std::make_unique<realtime::ROMRealtimeMachine>(
+                kResidentDelayPages,
+                hardware::DelayPagePolicy::base_plus_circular_expansion);
+            machine_status_ = audio->load(
+                *image_,
+                algorithm_id,
+                algorithm::WritableProgramInit::deterministic_zero);
+            capture_machine_diagnostics(*audio);
+            if (machine_status_ != realtime::MachineStatus::ok) {
+                return fail(RuntimeStatus::machine_failed);
+            }
+            if (!apply_ultratap_post_ramp_preview(
+                    *audio, *image_, target.kind, catalog_index)) {
+                return fail(RuntimeStatus::machine_failed);
+            }
+            if (!audio->configure_sample_clock(
+                    signals::SampleClockPolarity::low_then_high,
+                    kDefaultPreviewSampleClockPhase) ||
+                !audio->configure_collision_policy(
+                    collision_policy,
+                    collision_observer)) {
+                return fail(RuntimeStatus::machine_failed);
+            }
+            machine_status_ = audio->start_realtime();
+            capture_machine_diagnostics(*audio);
+            if (machine_status_ != realtime::MachineStatus::ok) {
+                return fail(RuntimeStatus::machine_failed);
+            }
+            machine_ = std::move(audio);
+        } else {
+            machine_status_ = building->start_realtime();
+            capture_machine_diagnostics(*building);
+            if (machine_status_ != realtime::MachineStatus::ok) {
+                return fail(RuntimeStatus::machine_failed);
+            }
+            machine_ = std::move(building);
         }
 
         if (sampler_candidate->table_status() ==
@@ -850,7 +853,6 @@ RuntimeStatus ProgramRuntime::select_impl(
             }
         }
 
-        machine_ = std::move(building);
         transport_ = std::move(replay);
         sampler_ = std::move(sampler_candidate);
         current_activation_ = std::move(host);
