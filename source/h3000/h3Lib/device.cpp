@@ -3,67 +3,40 @@
 #include "rom/romBundle.h"
 
 #include <algorithm>
-#include <array>
+#include <cmath>
 
 namespace h3Lib
 {
 	namespace
 	{
-		constexpr uint16_t kNopOpcode = 0x7F80;
-		constexpr uint16_t kProgramWords = 0x1000;
+		int16_t signed16(uint16_t _value)
+		{
+			return static_cast<int16_t>(_value);
+		}
 	}
 
 	Device::Device(const synthLib::DeviceCreateParams& _params)
 		: synthLib::Device(_params)
-		, m_bus(2, h3000::hardware::DelayPagePolicy::base_plus_circular_expansion)
 	{
-		installNopPrograms();
-		rebindScheduler();
-
-		// Optional: treat romData as a single 6809 system image until a full
-		// Upgrade bundle is supplied via loadUpgradeRomBundle().
+		// Optional: treat romData as five concatenated Upgrade ROM images is out
+		// of scope; callers should use loadUpgradeRomSet/Bundle.
 		if (!_params.romData.empty())
-		{
-			m_host.loadRom(_params.romData.data(), _params.romData.size());
 			m_valid = true;
-		}
 	}
 
-	void Device::installNopPrograms()
+	uint16_t Device::floatToRaw(const float _sample)
 	{
-		std::array<uint16_t, kProgramWords> nops{};
-		nops.fill(kNopOpcode);
-
-		for (size_t pel = 0; pel < m_loader.cores().size(); ++pel)
-		{
-			auto& core = m_loader.cores()[pel];
-			core.configure(static_cast<int>(pel), &m_bus);
-			core.clear_program();
-			core.load_program(0, nops.data(), nops.size(), true);
-			core.reset(h3000::tms32010::State{});
-		}
-		m_algorithmLoaded = false;
+		const float clamped = std::clamp(_sample, -1.0f, 1.0f);
+		const float scaled = clamped * 32768.0f;
+		const int rounded = scaled >= 0.0f
+			? static_cast<int>(scaled + 0.5f)
+			: static_cast<int>(scaled - 0.5f);
+		return static_cast<uint16_t>(static_cast<int16_t>(std::clamp(rounded, -32768, 32767)));
 	}
 
-	void Device::rebindScheduler()
+	float Device::rawToFloat(const uint16_t _code)
 	{
-		const std::array<h3000::tms32010::Core*, 3> cores{
-			&m_loader.cores()[0],
-			&m_loader.cores()[1],
-			&m_loader.cores()[2]
-		};
-
-		if (!m_scheduler)
-		{
-			m_scheduler = std::make_unique<h3000::scheduler::ThreePELScheduler>(
-				cores,
-				&m_signals,
-				h3000::scheduler::CollisionPolicy::coexecute_pel_order);
-		}
-		else
-		{
-			m_scheduler->rebind(cores, &m_signals);
-		}
+		return static_cast<float>(signed16(_code)) / 32768.0f;
 	}
 
 	bool Device::loadUpgradeRomBundle(
@@ -74,36 +47,37 @@ namespace h3Lib
 		if (parsed.error != h3000::runtime_rom::ParseError::none || !parsed.image)
 			return false;
 
+		m_runtime.reset();
 		m_image = std::move(parsed.image);
+		m_runtime = std::make_unique<h3000::universal::ProgramRuntime>(*m_image);
+		m_valid = true;
+		return true;
+	}
 
-		if (!m_image->system_rom.empty())
-			m_host.loadRom(m_image->system_rom.data(), m_image->system_rom.size());
+	bool Device::loadUpgradeRomSet(const std::array<std::vector<uint8_t>, 5>& _upgradeRoms)
+	{
+		std::array<h3000::runtime_rom::Bytes, 5> bytes{};
+		for (size_t i = 0; i < 5; ++i)
+			bytes[i] = {_upgradeRoms[i].data(), _upgradeRoms[i].size()};
 
-		installNopPrograms();
-		rebindScheduler();
+		auto parsed = h3000::runtime_rom::parse_upgrade_rom_set(bytes);
+		if (parsed.error != h3000::runtime_rom::ParseError::none || !parsed.image)
+			return false;
+
+		m_runtime.reset();
+		m_image = std::move(parsed.image);
+		m_runtime = std::make_unique<h3000::universal::ProgramRuntime>(*m_image);
 		m_valid = true;
 		return true;
 	}
 
 	bool Device::loadAlgorithm(const uint32_t _algorithmId)
 	{
-		if (!m_image)
+		if (!m_runtime)
 			return false;
 
-		const auto status = m_loader.load(
-			*m_image,
-			_algorithmId,
-			&m_bus,
-			true,
-			h3000::algorithm::WritableProgramInit::deterministic_zero);
-
-		if (status != h3000::algorithm::LoadStatus::ok)
-			return false;
-
-		rebindScheduler();
-		m_algorithmLoaded = true;
-		m_valid = true;
-		return true;
+		const auto status = m_runtime->select_algorithm_default(_algorithmId);
+		return status == h3000::universal::RuntimeStatus::ok && m_runtime->ready();
 	}
 
 	float Device::getSamplerate() const
@@ -159,44 +133,45 @@ namespace h3Lib
 	{
 	}
 
-	void Device::processAudio(const synthLib::TAudioInputs& /*_inputs*/, const synthLib::TAudioOutputs& _outputs, size_t _samples)
+	void Device::processAudio(const synthLib::TAudioInputs& _inputs, const synthLib::TAudioOutputs& _outputs, size_t _samples)
 	{
-		for (size_t c = 0; c < _outputs.size(); ++c)
-		{
-			if (_outputs[c])
-			{
-				for (size_t i = 0; i < _samples; ++i)
-					_outputs[c][i] = 0.0f;
-			}
-		}
+		const float* inL = _inputs.size() > 0 ? _inputs[0] : nullptr;
+		const float* inR = _inputs.size() > 1 ? _inputs[1] : inL;
+		float* outL = _outputs.size() > 0 ? _outputs[0] : nullptr;
+		float* outR = _outputs.size() > 1 ? _outputs[1] : nullptr;
 
-		if (!m_scheduler)
+		if (!m_runtime || !m_runtime->ready())
+		{
+			for (size_t i = 0; i < _samples; ++i)
+			{
+				if (outL)
+					outL[i] = 0.0f;
+				if (outR)
+					outR[i] = 0.0f;
+			}
 			return;
+		}
 
 		for (size_t i = 0; i < _samples; ++i)
 		{
-			for (int h = 0; h < kHostInstructionsPerSample; ++h)
+			h3000::realtime::RawStereoFrame input{
+				floatToRaw(inL ? inL[i] : 0.0f),
+				floatToRaw(inR ? inR[i] : 0.0f)
+			};
+			h3000::realtime::RawStereoFrame output{};
+			if (m_runtime->process_sample_period(input, output) != h3000::realtime::MachineStatus::ok)
 			{
-				if (!m_host.step())
-					break;
+				if (outL)
+					outL[i] = 0.0f;
+				if (outR)
+					outR[i] = 0.0f;
+				continue;
 			}
 
-			const auto startCycle = std::min({
-				m_loader.cores()[0].cycles(),
-				m_loader.cores()[1].cycles(),
-				m_loader.cores()[2].cycles()
-			});
-			const auto deadline = startCycle + static_cast<uint64_t>(kInstructionsPerSample);
-
-			while (std::min({
-					m_loader.cores()[0].cycles(),
-					m_loader.cores()[1].cycles(),
-					m_loader.cores()[2].cycles()}) < deadline)
-			{
-				h3000::scheduler::BoundaryResult boundary{};
-				if (m_scheduler->step_boundary(boundary) != h3000::scheduler::Status::ok)
-					break;
-			}
+			if (outL)
+				outL[i] = rawToFloat(output.left);
+			if (outR)
+				outR[i] = rawToFloat(output.right);
 		}
 	}
 
