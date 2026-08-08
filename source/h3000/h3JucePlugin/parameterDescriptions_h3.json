@@ -3,7 +3,7 @@
 	{
 		"isPublic": true,
 		"isBipolar": false,
-		"toText": "unsignedZero",
+		"toText": {"format": "%d"},
 		"name": "",
 		"class": "",
 		"min": 0,
