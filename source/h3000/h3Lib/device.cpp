@@ -1,30 +1,109 @@
 #include "device.h"
 
+#include "rom/romBundle.h"
+
 #include <algorithm>
+#include <array>
 
 namespace h3Lib
 {
+	namespace
+	{
+		constexpr uint16_t kNopOpcode = 0x7F80;
+		constexpr uint16_t kProgramWords = 0x1000;
+	}
+
 	Device::Device(const synthLib::DeviceCreateParams& _params)
 		: synthLib::Device(_params)
 		, m_bus(2, h3000::hardware::DelayPagePolicy::base_plus_circular_expansion)
-		, m_pels{h3000::Tms32010(0), h3000::Tms32010(1), h3000::Tms32010(2)}
 	{
-		for (auto& pel : m_pels)
-			pel.setPortBus(&m_bus);
+		installNopPrograms();
+		rebindScheduler();
 
-		const std::array<h3000::tms32010::Core*, 3> cores{
-			&m_pels[0].core(),
-			&m_pels[1].core(),
-			&m_pels[2].core()
-		};
-		m_scheduler = std::make_unique<h3000::scheduler::ThreePELScheduler>(
-			cores,
-			&m_signals,
-			h3000::scheduler::CollisionPolicy::coexecute_pel_order);
-
-		m_valid = !_params.romData.empty();
-		if (m_valid)
+		// Optional: treat romData as a single 6809 system image until a full
+		// Upgrade bundle is supplied via loadUpgradeRomBundle().
+		if (!_params.romData.empty())
+		{
 			m_host.loadRom(_params.romData.data(), _params.romData.size());
+			m_valid = true;
+		}
+	}
+
+	void Device::installNopPrograms()
+	{
+		std::array<uint16_t, kProgramWords> nops{};
+		nops.fill(kNopOpcode);
+
+		for (size_t pel = 0; pel < m_loader.cores().size(); ++pel)
+		{
+			auto& core = m_loader.cores()[pel];
+			core.configure(static_cast<int>(pel), &m_bus);
+			core.clear_program();
+			core.load_program(0, nops.data(), nops.size(), true);
+			core.reset(h3000::tms32010::State{});
+		}
+		m_algorithmLoaded = false;
+	}
+
+	void Device::rebindScheduler()
+	{
+		const std::array<h3000::tms32010::Core*, 3> cores{
+			&m_loader.cores()[0],
+			&m_loader.cores()[1],
+			&m_loader.cores()[2]
+		};
+
+		if (!m_scheduler)
+		{
+			m_scheduler = std::make_unique<h3000::scheduler::ThreePELScheduler>(
+				cores,
+				&m_signals,
+				h3000::scheduler::CollisionPolicy::coexecute_pel_order);
+		}
+		else
+		{
+			m_scheduler->rebind(cores, &m_signals);
+		}
+	}
+
+	bool Device::loadUpgradeRomBundle(
+		const std::array<std::vector<uint8_t>, 5>& _upgradeRoms,
+		const std::array<std::vector<uint8_t>, 3>& _pelBootProms)
+	{
+		auto parsed = h3000::parseBundleFiles(_upgradeRoms, _pelBootProms);
+		if (parsed.error != h3000::runtime_rom::ParseError::none || !parsed.image)
+			return false;
+
+		m_image = std::move(parsed.image);
+
+		if (!m_image->system_rom.empty())
+			m_host.loadRom(m_image->system_rom.data(), m_image->system_rom.size());
+
+		installNopPrograms();
+		rebindScheduler();
+		m_valid = true;
+		return true;
+	}
+
+	bool Device::loadAlgorithm(const uint32_t _algorithmId)
+	{
+		if (!m_image)
+			return false;
+
+		const auto status = m_loader.load(
+			*m_image,
+			_algorithmId,
+			&m_bus,
+			true,
+			h3000::algorithm::WritableProgramInit::deterministic_zero);
+
+		if (status != h3000::algorithm::LoadStatus::ok)
+			return false;
+
+		rebindScheduler();
+		m_algorithmLoaded = true;
+		m_valid = true;
+		return true;
 	}
 
 	float Device::getSamplerate() const
@@ -102,19 +181,20 @@ namespace h3Lib
 					break;
 			}
 
-			// One audio sample ~= 104 PEL instruction cycles on hardware.
 			const auto startCycle = std::min({
-				m_pels[0].getCycles(),
-				m_pels[1].getCycles(),
-				m_pels[2].getCycles()
+				m_loader.cores()[0].cycles(),
+				m_loader.cores()[1].cycles(),
+				m_loader.cores()[2].cycles()
 			});
 			const auto deadline = startCycle + static_cast<uint64_t>(kInstructionsPerSample);
 
-			while (std::min({m_pels[0].getCycles(), m_pels[1].getCycles(), m_pels[2].getCycles()}) < deadline)
+			while (std::min({
+					m_loader.cores()[0].cycles(),
+					m_loader.cores()[1].cycles(),
+					m_loader.cores()[2].cycles()}) < deadline)
 			{
 				h3000::scheduler::BoundaryResult boundary{};
-				const auto status = m_scheduler->step_boundary(boundary);
-				if (status != h3000::scheduler::Status::ok)
+				if (m_scheduler->step_boundary(boundary) != h3000::scheduler::Status::ok)
 					break;
 			}
 		}
