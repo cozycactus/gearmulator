@@ -615,6 +615,12 @@ MachineStatus ROMRealtimeMachine::process_sample_period(
     }
     input_ = input;
     const auto &machine_cores = loader_.cores();
+    // Commit the sample deadline only after the period completes. Rolling a
+    // failed period forward permanently desyncs the host timeline and leaves
+    // every later call budget-exhausted (permanent silence).
+    const auto previous_deadline = sample_deadline_cycle_;
+    const bool previous_known = sample_timeline_known_;
+    std::uint64_t deadline = previous_deadline;
     if (!sample_timeline_known_) {
         const auto start = std::min({
             machine_cores[0].cycles(),
@@ -624,14 +630,13 @@ MachineStatus ROMRealtimeMachine::process_sample_period(
         if (start > std::numeric_limits<std::uint64_t>::max() - sample_cycles) {
             return fail(MachineStatus::invalid_argument);
         }
-        sample_deadline_cycle_ = start + sample_cycles;
-        sample_timeline_known_ = true;
+        deadline = start + sample_cycles;
     } else {
         if (sample_deadline_cycle_ >
             std::numeric_limits<std::uint64_t>::max() - sample_cycles) {
             return fail(MachineStatus::invalid_argument);
         }
-        sample_deadline_cycle_ += sample_cycles;
+        deadline = sample_deadline_cycle_ + sample_cycles;
     }
 
     scheduler::BoundaryResult boundary{};
@@ -641,17 +646,23 @@ MachineStatus ROMRealtimeMachine::process_sample_period(
             machine_cores[1].cycles(),
             machine_cores[2].cycles(),
         });
-        if (next_cycle >= sample_deadline_cycle_) {
+        if (next_cycle >= deadline) {
+            sample_deadline_cycle_ = deadline;
+            sample_timeline_known_ = true;
             output = output_;
             ++rendered_frames_;
             return fail(MachineStatus::ok);
         }
         scheduler_status_ = scheduler_->step_boundary(boundary);
         if (scheduler_status_ != scheduler::Status::ok) {
+            sample_deadline_cycle_ = previous_deadline;
+            sample_timeline_known_ = previous_known;
             return fail(MachineStatus::scheduler_fault);
         }
         ++boundaries_;
     }
+    sample_deadline_cycle_ = previous_deadline;
+    sample_timeline_known_ = previous_known;
     return fail(MachineStatus::boundary_budget_exhausted);
 }
 

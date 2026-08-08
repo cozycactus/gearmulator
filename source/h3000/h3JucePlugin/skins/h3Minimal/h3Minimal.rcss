@@ -2,20 +2,84 @@
 
 .title
 {
-	font-size: 48dp;
+	font-size: 36dp;
 	font-weight: bold;
 	color: #f4f0e6;
 }
 
 .subtitle
 {
-	font-size: 28dp;
+	font-size: 18dp;
 	color: #b0a898;
+}
+
+.paramLabel
+{
+	font-size: 16dp;
+	color: #c8c0b0;
+	line-height: 28dp;
+}
+
+.paramValue
+{
+	font-size: 16dp;
+	color: #f4f0e6;
+	text-align: right;
+	line-height: 28dp;
+}
+
+/* Transparent section wrapper must not steal clicks from siblings. */
+.algoSection
+{
+	pointer-events: none;
+}
+
+.algoSection > *
+{
+	pointer-events: auto;
+}
+
+.h3Fader
+{
+	background-color: #2a261f;
+	border-width: 1dp;
+	border-color: #6a6254;
+	border-radius: 4dp;
+}
+
+.h3Combo
+{
+	background-color: #2a261f;
+	border-width: 1dp;
+	border-color: #6a6254;
+	border-radius: 4dp;
+	color: #f4f0e6;
+	font-size: 16dp;
+	padding: 2dp 8dp;
+}
+
+input.range.h3Fader slidertrack
+{
+	background-color: #2a261f;
+	border-width: 1dp;
+	border-color: #6a6254;
+	border-radius: 4dp;
+	height: 10dp;
+	margin-top: 8dp;
+}
+
+input.range.h3Fader sliderbar
+{
+	background-color: #d8c8a0;
+	border-radius: 4dp;
+	width: 14dp;
+	height: 22dp;
+	margin-top: -6dp;
 }
 
 .hint
 {
-	font-size: 22dp;
+	font-size: 15dp;
 	color: #807868;
 	white-space: pre-wrap;
 }

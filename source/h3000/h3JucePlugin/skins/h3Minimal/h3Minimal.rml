@@ -5,19 +5,47 @@
 		<link type="text/rcss" href="tus_juceskin.rcss"/>
 		<link type="text/rcss" href="h3Minimal.rcss"/>
 	</head>
-	<body id="Root" rootScale="1.000000" style="left: 0dp; top: 0dp; width: 720dp; height: 420dp; background-color: #14120f;">
-		<div class="jucePos title" style="left: 40dp; top: 40dp; width: 640dp; height: 60dp; line-height: 60dp;">H3000</div>
-		<div class="jucePos subtitle" style="left: 40dp; top: 110dp; width: 640dp; height: 40dp; line-height: 40dp;">ULTRA-TAP (algorithm 108)</div>
-		<div class="jucePos hint" style="left: 40dp; top: 180dp; width: 640dp; height: 180dp;">
-Place Upgrade ROM1-ROM5 here:
+	<body id="Root" rootScale="1.000000" style="left: 0dp; top: 0dp; width: 720dp; height: 460dp; background-color: #14120f;">
+		<div class="jucePos title" style="left: 40dp; top: 16dp; width: 640dp; height: 36dp; line-height: 36dp;">H3000</div>
 
-~/Library/Application Support/GearmulatorH3000/roms/
+		<div class="jucePos paramLabel" style="left: 40dp; top: 64dp; width: 110dp; height: 28dp; line-height: 28dp;">Algorithm</div>
+		<combo id="Algorithm" class="jucePos h3Combo" data-model="partCurrent" param="Algorithm" style="left: 160dp; top: 64dp; width: 420dp; height: 28dp;"/>
+		<div class="jucePos paramValue" data-model="partCurrent" param="Algorithm" style="left: 590dp; top: 64dp; width: 90dp; height: 28dp; line-height: 28dp;">{{Algorithm_text}}</div>
 
-H3000-Upgrade_ROM1.BIN
-H3000-Upgrade_ROM2.BIN
-H3000-Upgrade_ROM3.BIN
-H3000-Upgrade_ROM4.BIN
-H3000-Upgrade_ROM5.BIN
+		<div class="jucePos paramLabel" style="left: 40dp; top: 110dp; width: 110dp; height: 28dp; line-height: 28dp;">Left Mix</div>
+		<input id="LeftMix" class="jucePos h3Fader juceSlider juceSliderH" type="range" data-model="partCurrent" param="Left Mix" style="left: 160dp; top: 110dp; width: 420dp; height: 28dp;"/>
+		<div class="jucePos paramValue" data-model="partCurrent" param="Left Mix" style="left: 590dp; top: 110dp; width: 90dp; height: 28dp; line-height: 28dp;">{{Left_Mix_text}}</div>
+
+		<div class="jucePos paramLabel" style="left: 40dp; top: 150dp; width: 110dp; height: 28dp; line-height: 28dp;">Right Mix</div>
+		<input id="RightMix" class="jucePos h3Fader juceSlider juceSliderH" type="range" data-model="partCurrent" param="Right Mix" style="left: 160dp; top: 150dp; width: 420dp; height: 28dp;"/>
+		<div class="jucePos paramValue" data-model="partCurrent" param="Right Mix" style="left: 590dp; top: 150dp; width: 90dp; height: 28dp; line-height: 28dp;">{{Right_Mix_text}}</div>
+
+		<!-- Keep algo sections below Mix; never cover the shared controls above. -->
+		<div id="UltraTapSection" class="jucePos algoSection" data-model="partCurrent" data-class-juceConditionDisabled="!(Algorithm_value == 108)" style="left: 0dp; top: 190dp; width: 720dp; height: 250dp;">
+			<div class="jucePos subtitle" style="left: 40dp; top: 0dp; width: 640dp; height: 22dp;">Ultra-Tap masters</div>
+
+			<div class="jucePos paramLabel" style="left: 40dp; top: 32dp; width: 110dp; height: 28dp; line-height: 28dp;">Length</div>
+			<input id="Length" class="jucePos h3Fader juceSlider juceSliderH" type="range" data-model="partCurrent" param="Length" style="left: 160dp; top: 32dp; width: 420dp; height: 28dp;"/>
+			<div class="jucePos paramValue" data-model="partCurrent" param="Length" style="left: 590dp; top: 32dp; width: 90dp; height: 28dp; line-height: 28dp;">{{Length_text}}</div>
+
+			<div class="jucePos paramLabel" style="left: 40dp; top: 72dp; width: 110dp; height: 28dp; line-height: 28dp;">Diffusor</div>
+			<input id="Diffusor" class="jucePos h3Fader juceSlider juceSliderH" type="range" data-model="partCurrent" param="Diffusor" style="left: 160dp; top: 72dp; width: 420dp; height: 28dp;"/>
+			<div class="jucePos paramValue" data-model="partCurrent" param="Diffusor" style="left: 590dp; top: 72dp; width: 90dp; height: 28dp; line-height: 28dp;">{{Diffusor_text}}</div>
+
+			<div class="jucePos paramLabel" style="left: 40dp; top: 112dp; width: 110dp; height: 28dp; line-height: 28dp;">Width</div>
+			<input id="Width" class="jucePos h3Fader juceSlider juceSliderH" type="range" data-model="partCurrent" param="Width" style="left: 160dp; top: 112dp; width: 420dp; height: 28dp;"/>
+			<div class="jucePos paramValue" data-model="partCurrent" param="Width" style="left: 590dp; top: 112dp; width: 90dp; height: 28dp; line-height: 28dp;">{{Width_text}}</div>
+
+			<div class="jucePos paramLabel" style="left: 40dp; top: 152dp; width: 110dp; height: 28dp; line-height: 28dp;">Feedback</div>
+			<input id="Feedback" class="jucePos h3Fader juceSlider juceSliderH" type="range" data-model="partCurrent" param="Feedback" style="left: 160dp; top: 152dp; width: 420dp; height: 28dp;"/>
+			<div class="jucePos paramValue" data-model="partCurrent" param="Feedback" style="left: 590dp; top: 152dp; width: 90dp; height: 28dp; line-height: 28dp;">{{Feedback_text}}</div>
+		</div>
+
+		<div id="ReverbSection" class="jucePos algoSection" data-model="partCurrent" data-class-juceConditionDisabled="!(Algorithm_value == 107)" style="left: 0dp; top: 190dp; width: 720dp; height: 250dp;">
+			<div class="jucePos subtitle" style="left: 40dp; top: 0dp; width: 640dp; height: 22dp;">Reverb Factory</div>
+			<div class="jucePos hint" style="left: 40dp; top: 32dp; width: 640dp; height: 80dp;">
+Live ROM path. Mix is host dry/wet. Predelay / Decay PEL mapping next.
+			</div>
 		</div>
 	</body>
 </rml>

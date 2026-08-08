@@ -5,6 +5,7 @@ project(h3000_universal)
 add_library(h3000_universal STATIC
 	universal_program_runtime.cpp
 	universal_program_runtime.hpp
+	ultratap_masters.hpp
 )
 
 target_link_libraries(h3000_universal PUBLIC

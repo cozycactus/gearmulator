@@ -130,6 +130,9 @@ public:
     [[nodiscard]] hardware::BusFault bus_fault() const noexcept {
         return bus_fault_;
     }
+    [[nodiscard]] realtime::ROMRealtimeMachine *machine() noexcept {
+        return machine_.get();
+    }
     [[nodiscard]] const realtime::ROMRealtimeMachine *machine() const noexcept {
         return machine_.get();
     }

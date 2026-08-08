@@ -53,7 +53,7 @@ namespace h3JucePlugin
 		getRemoteDeviceParams(params);
 
 		auto* device = new h3Lib::Device(params);
-		if (!device->bootFromSearchPath(108))
+		if (!device->bootFromSearchPath(107))
 		{
 			delete device;
 			throw synthLib::DeviceException(

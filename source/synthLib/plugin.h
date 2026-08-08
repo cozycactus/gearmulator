@@ -43,6 +43,7 @@ namespace synthLib
 		bool isValid() const;
 
 		void setDevice(Device* _device);
+		Device* getDevice() const { return m_device; }
 
 #if !SYNTHLIB_DEMO_MODE
 		bool getState(std::vector<uint8_t>& _state, StateType _type) const;

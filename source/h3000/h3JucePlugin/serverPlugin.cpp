@@ -6,7 +6,7 @@
 synthLib::Device* createBridgeDevice(const synthLib::DeviceCreateParams& _params)
 {
 	auto* device = new h3Lib::Device(_params);
-	if (!device->bootFromSearchPath(108))
+	if (!device->bootFromSearchPath(107))
 	{
 		delete device;
 		return nullptr;
