@@ -1,14 +1,9 @@
-body
-{
-	font-family: LatoLatin-Regular;
-	font-size: 28dp;
-	color: #e8e4dc;
-}
+/* Inherit Roboto from tus_default.rcss (bundled via jucePluginData). */
 
 .title
 {
 	font-size: 48dp;
-	font-family: LatoLatin-Bold;
+	font-weight: bold;
 	color: #f4f0e6;
 }
 
